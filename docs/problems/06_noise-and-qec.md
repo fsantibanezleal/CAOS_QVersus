@@ -6,8 +6,9 @@ A Bell pair's parity ⟨Z₀Z₁⟩ (ideal 1) under a depolarising noise model: 
 every CX and p/10 on every single-qubit gate, simulated with Qiskit Aer's `density_matrix` method, so the noisy
 value is exact (no shot noise). Depth adds identity CX pairs (CX · CX = I), more noise with the same ideal
 state. Zero-noise extrapolation (ZNE) folds the whole circuit, U → U(U†U)^k, to run at noise scales
-λ = 2k + 1, fits the values and extrapolates to λ = 0. The core of ZNE is implemented directly; Mitiq, the
-standard library, is GPL-3.0.
+λ = 2k + 1, fits the values and extrapolates to λ = 0. The core of ZNE is implemented directly, so the default
+install stays MIT; Mitiq, the standard library, runs on the same device as an optional adapter (GPL-3.0, its own
+extra, never in `all`).
 
 | Parameter | Meaning |
 |---|---|
@@ -20,11 +21,16 @@ Instances: p = 0.01, 0.02, 0.05 at depth 1; p = 0.01, 0.03, 0.05 at depth 3.
 | Solver | `value` fields (and `extra`) |
 |---|---|
 | `noise-qiskit` (framework `qiskit-aer`) | `ideal`, `noisy`, `mitigated`, `residual_noisy`, `residual_mitigated`; `extra.zne` (scales and values), `extra.ideal_probs`, `extra.noisy_probs` (cost: `noise_scales`) |
+| `noise-mitiq` (extra `mitiq`) | `ideal`, `noisy`, `mitigated` (linear), `richardson`, `exponential`, a `residual_` field for each, `best_factory`; `extra.zne` (expectations, estimate, sensitivities and variance factor per factory, folded gate counts) (cost: `noise_scales`, `circuit_runs`, `variance_factor`) |
 | `noise-classical` | `value` (= 1, exact), `exact` |
 
 Checked: at p = 0.02 the noisy parity is below 1 and ZNE reduces the residual; the classical value is exactly 1.
+Mitiq's linear estimate equals the built-in one to 1e-6 on every instance; the expectation values follow
+(1 − p)^(nλ) for n CX to 1e-10, so Mitiq's exponential factory recovers 1 exactly and Richardson beats the
+straight line, at a variance factor of 167/32 against 35/24 ([page 10](../solvers/10_mitiq.md)).
 References: Temme, Bravyi and Gambetta, Phys. Rev. Lett. 119, 180509 (2017), doi:10.1103/PhysRevLett.119.180509;
-Giurgica-Tiron et al., Digital zero-noise extrapolation for quantum error mitigation, arXiv:2005.10921 (2020).
+Giurgica-Tiron et al., Digital zero-noise extrapolation for quantum error mitigation, arXiv:2005.10921 (2020);
+LaRose et al., Quantum 6, 774 (2022), doi:10.22331/q-2022-08-11-774.
 
 ## `qec-repetition`: the bit-flip repetition code
 

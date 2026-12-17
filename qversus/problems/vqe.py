@@ -52,6 +52,8 @@ class VQE(Problem):
          "doi": "10.1038/ncomms5213"},
         {"label": "McArdle et al., Quantum computational chemistry, Rev. Mod. Phys. 92, 015003 (2020)",
          "doi": "10.1103/RevModPhys.92.015003"},
+        {"label": "Seeley, Richard & Love, The Bravyi-Kitaev transformation for quantum computation of electronic "
+                  "structure, J. Chem. Phys. 137, 224109 (2012)", "doi": "10.1063/1.4768229"},
     ]
 
     def instances(self) -> list[Instance]:

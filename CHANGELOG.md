@@ -3,6 +3,58 @@
 All notable changes to `qversus`. Format: newest first, grouped Added / Changed / Fixed / Removed. Versions follow
 `X.XX.XXX` (major.minor.patch, zero-padded); `pyproject.toml` carries the PEP 440 form. Tags `vX.XX.XXX`.
 
+## [0.02.000], 2026-12-17
+
+### Added
+
+- **Qulacs** (`statevector-qulacs`, extra `qulacs`, #19): the circuit the Qiskit solver builds, evolved by a
+  second state-vector engine. Every Qulacs gate is a `DenseMatrix` taken from Qiskit's own matrix for that
+  instruction, so no sign or qubit-order convention can differ; the result is the distance to Qiskit's final
+  state and Qulacs' wall time. Applies to `single-qubit`, `interference`, `qft`, `grover`,
+  `bernstein-vazirani` and `deutsch-jozsa`, and agrees with Qiskit to the trace's rounding on every instance.
+- **BB84 key distribution** (`bb84`, fundamentals, six instances, #20): prepare-and-measure rounds with an
+  intercept-resend eavesdropper on a fraction f of the rounds and a channel error p; sifting, the QBER with its
+  standard error, the Shor-Preskill abort at 11 % and the secret-key fraction 1 - 2h(Q). `bb84-qiskit` takes
+  the measurement statistics from a Statevector outcome table and traces one round; `bb84-classical` is a
+  tapped classical wire, which no eavesdropper disturbs. The QBER matches the closed form f/4 + p - fp/2, and
+  the protocol aborts exactly on the instances with Eve.
+- **Compilation** (`compilation`, a seventh family, six instances: QFT-3, QFT-4, a Grover iteration, a GHZ chain
+  with redundant gates, a ripple-carry adder, a random circuit; #21): compile to {CX, RZ, SX, X} and count CX,
+  depth and gates. `compile-qiskit` (the level-3 pass manager), `compile-pytket` (new adapter, extra `pytket`:
+  `FullPeepholeOptimise`, `AutoRebase`, `RemoveRedundancies`) and the gate-by-gate `compile-rebase` baseline
+  (classical, NumPy decomposition rules). Every compiled circuit is checked to be the source unitary up to a
+  global phase, with the compiler's final wire permutation applied, and is never worse than gate by gate: QFT-4
+  from 18 to 12 CX, the GHZ chain from 8 to 4, the adder from 15 to 11.
+- **OpenFermion** (`vqe-openfermion`, extra `openfermion`, #22): the VQE Hamiltonian rebuilt as a fermionic
+  operator from PennyLane's Hartree-Fock integrals (`h2_integrals`, no PySCF) and mapped with Jordan-Wigner and
+  Bravyi-Kitaev. Per mapping: Pauli terms, maximum and mean weight, one-norm, qubit-wise commuting measurement
+  settings, the one-norm shot bound at chemical accuracy, the exact spectrum, and the VQE (Hartree-Fock plus one
+  double excitation) run on OpenFermion's sparse operators. Both mappings give the FCI ground energy to 1e-15 on
+  every bond length; Bravyi-Kitaev has the higher mean weight at 4 qubits but needs 3 measurement settings
+  against 5.
+- **Mitiq** (`noise-mitiq`, extra `mitiq`, #23): Mitiq's zero-noise extrapolation (global folding at 1, 3, 5;
+  linear, Richardson and exponential factories) on the same Aer device as the built-in ZNE, with the shot-noise
+  variance factor of each fit. The linear estimate equals the built-in one on every instance; the exponential
+  factory is exact on this depolarizing noise, Richardson beats the straight line at 167/32 against 35/24 of
+  the variance. **Mitiq is GPL-3.0**: the extra is never part of `all` or `dev`, and the README says what that
+  means for software that distributes the two together.
+- `NoiseExecutor` in `qiskit_solvers`: the noise case's Aer density-matrix device, shared by both ZNE
+  implementations.
+- Tests: 144 pass (88 at 0.01.000), including a missing-framework check for every new adapter.
+
+### Changed
+
+- The catalogue is twenty-two problems in seven families, 131 instances; `all` and `dev` add `qulacs`, `pytket`
+  and `openfermion`.
+- `noise-qiskit` runs through `NoiseExecutor`; its output is byte-identical.
+- CI: the test job installs the `mitiq` extra after the main suite and runs the Mitiq tests (one step, no new
+  job).
+
+### Fixed
+
+- The core-only CI job asserted exactly 20 problems and failed on `develop` once BB84 landed; it now checks that
+  every module the catalogue lists registered with no framework installed.
+
 ## [0.01.001], 2026-10-07
 
 ### Fixed

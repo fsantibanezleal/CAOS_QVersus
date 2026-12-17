@@ -9,7 +9,7 @@ usually still more practical, with every run recorded as a replayable, seeded tr
 
 `qversus` separates *what* to compute from *how*. A `Problem` is a formulation (Grover search, MaxCut, the H2
 ground state, a surface-code memory, ...) with a set of parameter regimes (`Instance`s). A `Solver` is a thin
-adapter that attacks a problem with **one** real framework (Qiskit + Aer, PennyLane, Cirq, Stim + PyMatching)
+adapter that attacks a problem with **one** real framework (Qiskit + Aer, PennyLane, Cirq, Stim + PyMatching, Qulacs, pytket, OpenFermion, Mitiq)
 or with a classical method, and returns the same `SolverResult` shape whatever the framework. A registry pairs
 them, so running a quantum method and the classical baseline side by side is one loop, not one script per
 framework.
@@ -32,13 +32,17 @@ pip install "qversus[all]"          # every simulator-based adapter
 
 | Extra | Brings | Enables |
 |---|---|---|
-| `qiskit` | `qiskit>=2.4,<3`, `qiskit-aer>=0.17` | the circuit adapters (16 problems), the step tracer, the Aer noise model |
+| `qiskit` | `qiskit>=2.4,<3`, `qiskit-aer>=0.17` | the circuit adapters (18 problems), the step tracer, the Aer noise model, the transpiler |
 | `pennylane` | `pennylane>=0.45`, `networkx` | QAOA cross-check, VQE on H2, the quantum-kernel classifier, the H2 Hamiltonian for the exact baseline |
 | `cirq` | `cirq-core>=1.6` | the third QAOA implementation |
 | `stim` | `stim>=1.16`, `pymatching>=2.0` | repetition and surface-code memories decoded by minimum-weight matching |
+| `qulacs` | `qulacs>=0.6`, `qiskit` | a second state-vector engine running the circuit Qiskit builds |
+| `pytket` | `pytket>=2.18` | the tket compiler on the compilation problem |
+| `openfermion` | `openfermion>=1.6`, `pennylane` | Jordan-Wigner and Bravyi-Kitaev mappings of the H2 Hamiltonian, with the VQE on each |
+| `mitiq` | `mitiq>=1.0`, `ply`, `qiskit`, `qiskit-aer` | Mitiq's zero-noise extrapolation on the noise case; **Mitiq is GPL-3.0**, so this extra is never part of `all` |
 | `learn` | `scikit-learn>=1.5` | the classical RBF-SVM baseline and the precomputed-kernel SVM |
 | `hardware` | `qiskit-ibm-runtime>=0.30` | the opt-in IBM Quantum adapter (real QPU, needs a token) |
-| `all` | every extra except `hardware` | |
+| `all` | every extra except `hardware` and `mitiq` | |
 
 A missing framework disables only its own adapters (a warning names it); the rest of the registry works.
 
@@ -71,16 +75,17 @@ More: [quick start guide](https://github.com/fsantibanezleal/CAOS_QVersus/blob/m
 
 ## The catalogue
 
-Twenty problems in six families, 119 instances. Each has at least one quantum method and one classical baseline.
+Twenty-two problems in seven families, 131 instances. Each has at least one quantum method and one classical baseline.
 
 | Problem | Family | Quantum solvers | Classical baseline |
 |---|---|---|---|
-| `single-qubit`, `qrng`, `interference` | fundamentals | Qiskit | Bloch/bit model, PRNG, wave optics |
+| `single-qubit`, `qrng`, `interference`, `bb84` | fundamentals | Qiskit | Bloch/bit model, PRNG, wave optics, a tapped classical wire |
 | `state-prep`, `chsh`, `teleportation`, `superdense` | entanglement | Qiskit | the amplitudes written down directly, local hidden variables, measure-and-resend, one bit per carrier |
 | `deutsch-jozsa`, `bernstein-vazirani`, `simon` | oracle algorithms | Qiskit | query-counting classical algorithms |
 | `grover`, `qft`, `qpe`, `shor` | flagship algorithms | Qiskit | linear scan, FFT, exact phase, trial division |
-| `maxcut`, `vqe`, `qml` | variational | Qiskit, PennyLane, Cirq | brute force + greedy, exact diagonalisation, RBF-SVM |
-| `noise`, `qec-repetition`, `qec-surface` | noise and QEC | Qiskit-Aer, Stim + PyMatching | the exact answer, the unprotected qubit |
+| `maxcut`, `vqe`, `qml` | variational | Qiskit, PennyLane, Cirq, OpenFermion | brute force + greedy, exact diagonalisation, RBF-SVM |
+| `noise`, `qec-repetition`, `qec-surface` | noise and QEC | Qiskit-Aer, Mitiq, Stim + PyMatching | the exact answer, the unprotected qubit |
+| `compilation` | compilation | the Qiskit transpiler, pytket | gate-by-gate translation |
 
 Per-problem parameters, result fields and the closed-form checks the tests enforce:
 [docs/problems](https://github.com/fsantibanezleal/CAOS_QVersus/blob/main/docs/problems.md).
@@ -127,3 +132,8 @@ Releases are tagged `vX.XX.XXX` and published to PyPI by trusted publishing
 ## License
 
 MIT. See [LICENSE](https://github.com/fsantibanezleal/CAOS_QVersus/blob/main/LICENSE).
+
+The optional `mitiq` extra installs Mitiq, which is GPL-3.0. qversus does not bundle it and imports it only when
+that extra is installed; software that distributes qversus together with Mitiq distributes a combined work
+under GPL-3.0 terms. The packages the other extras name are under permissive licences (Apache-2.0, MIT or
+BSD).

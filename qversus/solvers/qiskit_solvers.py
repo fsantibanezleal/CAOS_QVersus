@@ -577,6 +577,32 @@ class QiskitCHSH(Solver):
         )
 
 
+class NoiseExecutor:
+    """The noise case's device, shared by every ZNE implementation so they read the same numbers: an Aer
+    density-matrix simulator with 2-qubit depolarizing noise p on CX and p/10 on single-qubit gates. Calling it
+    on a circuit (no measurements) returns the exact noisy ⟨Z₀Z₁⟩."""
+
+    def __init__(self, p: float, seed: int):
+        from qiskit_aer import AerSimulator
+        from qiskit_aer.noise import NoiseModel, depolarizing_error
+
+        nm = NoiseModel()
+        nm.add_all_qubit_quantum_error(depolarizing_error(p, 2), ["cx"])
+        nm.add_all_qubit_quantum_error(depolarizing_error(p / 10, 1), ["h", "x", "z", "rx", "ry", "rz"])
+        self.sim = AerSimulator(method="density_matrix", noise_model=nm)
+        self.seed = seed
+
+    def density_matrix(self, circ):
+        c = circ.copy()
+        c.save_density_matrix()
+        return self.sim.run(c, seed_simulator=self.seed).result().data()["density_matrix"]
+
+    def __call__(self, circ) -> float:
+        from qiskit.quantum_info import Pauli
+
+        return float(self.density_matrix(circ).expectation_value(Pauli("ZZ")).real)
+
+
 @register_solver
 class QiskitNoise(Solver):
     name = "noise-qiskit"
@@ -608,25 +634,12 @@ class QiskitNoise(Solver):
 
     def run(self, problem, instance: Instance, seed: int, shots: int) -> SolverResult:
         from qiskit.quantum_info import Pauli
-        from qiskit_aer import AerSimulator
-        from qiskit_aer.noise import NoiseModel, depolarizing_error
 
         p, depth = instance.params["p"], instance.params["depth"]
         t0 = time.perf_counter()
         qc = self._bell(depth)
-        ZZ = Pauli("ZZ")
-        ideal = float(Statevector(qc).expectation_value(ZZ).real)
-
-        nm = NoiseModel()
-        nm.add_all_qubit_quantum_error(depolarizing_error(p, 2), ["cx"])
-        nm.add_all_qubit_quantum_error(depolarizing_error(p / 10, 1), ["h", "x", "z", "rx", "ry", "rz"])
-        sim = AerSimulator(method="density_matrix", noise_model=nm)
-
-        def noisy_exp(circ) -> float:
-            c = circ.copy()
-            c.save_density_matrix()
-            rho = sim.run(c, seed_simulator=seed).result().data()["density_matrix"]
-            return float(rho.expectation_value(ZZ).real)
+        ideal = float(Statevector(qc).expectation_value(Pauli("ZZ")).real)
+        noisy_exp = NoiseExecutor(p, seed)
 
         lambdas = [1, 3, 5]
         exps = [noisy_exp(self._fold(qc, k)) for k in (0, 1, 2)]   # λ = 2k+1
@@ -634,10 +647,7 @@ class QiskitNoise(Solver):
         slope, intercept = np.polyfit(lambdas, exps, 1)            # linear ZNE extrapolation to λ=0
         mitigated = float(intercept)
         # ideal vs noisy probabilities for the histogram (diagonal of ρ at λ=1)
-        c0 = qc.copy()
-        c0.save_density_matrix()
-        rho0 = sim.run(c0, seed_simulator=seed).result().data()["density_matrix"]
-        noisy_probs = np.real(np.diag(rho0.data))
+        noisy_probs = np.real(np.diag(noisy_exp.density_matrix(qc).data))
         ideal_probs = np.asarray(Statevector(qc).probabilities())
         wall = (time.perf_counter() - t0) * 1e3
         return SolverResult(
@@ -1027,4 +1037,176 @@ class QiskitQAOA(Solver):
                          f"{exp_best:.3f}; la cadena más probable corta {cut} aristas."},
             trace=trace,
             extra={"landscape": trace.extra["landscape"]},
+        )
+
+
+def _bb84_outcome_table() -> np.ndarray:
+    """P(outcome 1) for a qubit prepared as `bit` in `basis`, optionally hit by a Pauli Y, measured in `meas`.
+
+    Indexed [bit, basis, flip, meas], bases 0 = Z, 1 = X. Every entry comes from a Qiskit statevector: the
+    preparation (X for bit 1, H for the X basis), the channel's Y (which flips the outcome in either basis) and
+    the rotation into the measurement basis.
+    """
+    table = np.zeros((2, 2, 2, 2))
+    for bit in (0, 1):
+        for basis in (0, 1):
+            for flip in (0, 1):
+                for meas in (0, 1):
+                    qc = QuantumCircuit(1)
+                    if bit:
+                        qc.x(0)
+                    if basis:
+                        qc.h(0)
+                    if flip:
+                        qc.y(0)
+                    if meas:
+                        qc.h(0)
+                    table[bit, basis, flip, meas] = float(Statevector(qc).probabilities()[1])
+    return table
+
+
+def _bb84_bob_bits(rounds: dict, table: np.ndarray) -> np.ndarray:
+    """Bob's outcomes: Eve measures and resends on her rounds, the channel flips, Bob measures in his basis."""
+    no_flip = np.zeros_like(rounds["alice_bit"])
+    eve_bit = (rounds["u_eve"] < table[rounds["alice_bit"], rounds["alice_basis"], no_flip,
+                                       rounds["eve_basis"]]).astype(int)
+    bit = np.where(rounds["eve"], eve_bit, rounds["alice_bit"])
+    basis = np.where(rounds["eve"], rounds["eve_basis"], rounds["alice_basis"])
+    flip = rounds["flip"].astype(int)
+    return (rounds["u_bob"] < table[bit, basis, flip, rounds["bob_basis"]]).astype(int)
+
+
+@register_solver
+class QiskitBB84(Solver):
+    name = "bb84-qiskit"
+    label = {"en": "BB84 exchange · Qiskit", "es": "Intercambio BB84 · Qiskit"}
+    framework = "qiskit"
+    paradigm = QUANTUM_SIM
+
+    def applicable(self, problem: Problem) -> bool:
+        return problem.id == "bb84"
+
+    def run(self, problem, instance: Instance, seed: int, shots: int) -> SolverResult:
+        from qversus.core.trace import Trace
+        from qversus.problems.bb84 import ABORT_QBER, draw_rounds, expected_qber, sift
+
+        n, f, p = instance.params["n"], float(instance.params["f"]), float(instance.params["p"])
+        t0 = time.perf_counter()
+        table = _bb84_outcome_table()
+        rounds = draw_rounds(n, f, p, seed)
+        bob = _bb84_bob_bits(rounds, table)
+        stats = sift(rounds, bob)
+        wall = (time.perf_counter() - t0) * 1e3
+        expected = expected_qber(f, p)
+
+        curve = []
+        for fk in (0.0, 0.25, 0.5, 0.75, 1.0):
+            rk = draw_rounds(n, fk, p, seed)
+            curve.append({"f": fk, "expected": round(expected_qber(fk, p), 6),
+                          "simulated": sift(rk, _bb84_bob_bits(rk, table))["qber"]})
+        sample = [{"alice_bit": int(rounds["alice_bit"][i]), "alice_basis": "ZX"[rounds["alice_basis"][i]],
+                   "eve_basis": "ZX"[rounds["eve_basis"][i]] if rounds["eve"][i] else None,
+                   "flip": bool(rounds["flip"][i]), "bob_basis": "ZX"[rounds["bob_basis"][i]],
+                   "bob_bit": int(bob[i]), "sifted": bool(rounds["alice_basis"][i] == rounds["bob_basis"][i])}
+                  for i in range(min(n, 24))]
+
+        # One representative round: Alice sends 0 in the X basis, Bob measures in X. With an eavesdropper, her
+        # Z-basis measurement is written as a CNOT onto her probe qubit, the same disturbance as measuring and
+        # resending: Bob's qubit is left maximally mixed and he reads the wrong bit half the time.
+        qc = QuantumCircuit(2 if f > 0 else 1)
+        captions = [{"en": "Alice sends bit 0 in the X basis: |+⟩", "es": "Alice envía el bit 0 en la base X: |+⟩"}]
+        qc.h(0)
+        if f > 0:
+            qc.cx(0, 1)
+            captions.append({"en": "Eve measures in Z (a CNOT onto her probe): the qubit loses its X value",
+                             "es": "Eve mide en Z (un CNOT sobre su sonda): el qubit pierde su valor en X"})
+        qc.h(0)
+        captions.append({"en": "Bob measures in X (bases match, so the round is kept)",
+                         "es": "Bob mide en X (las bases coinciden, así que la ronda se conserva)"})
+        trace = Trace(
+            case_id=problem.id, title=problem.title, concept=problem.concept, qubits=qc.num_qubits,
+            steps=evolve(qc, captions), measurements=measure_counts(qc, shots, seed), circuit_ops=circuit_ops(qc),
+            provenance={"engine": "qiskit", "engine_version": QISKIT_VERSION, "seed": seed,
+                        "lane": "tbd", "ran_on": "simulator"},
+            references=problem.references,
+            extra={**stats, "expected_qber": round(expected, 6), "abort_qber": ABORT_QBER, "rounds": n,
+                   "qber_vs_f": curve, "sample_rounds": sample},
+        )
+        verdict_en = ("abort: the error rate is above 11%, an eavesdropper (or too noisy a link) is exposed"
+                      if stats["abort"] else "keep: the error rate is below 11%, a secret key survives")
+        verdict_es = ("abortar: la tasa de error supera 11%, una espía (o un enlace demasiado ruidoso) queda expuesta"
+                      if stats["abort"] else "conservar: la tasa de error es menor que 11%, sobrevive una clave secreta")
+        return SolverResult(
+            solver=self.name, label=self.label, framework=self.framework, paradigm=self.paradigm,
+            value={**stats, "expected_qber": round(expected, 6), "eve_present": f > 0},
+            cost={"wall_ms": round(wall, 3), "rounds": n, "qubits_sent": n, "sifted": stats["sifted"]},
+            notes={"en": f"{n} qubits sent, {stats['sifted']} kept after sifting; QBER {stats['qber']:.4f} against "
+                         f"the expected f/4 + p - f·p/2 = {expected:.4f}. Decision: {verdict_en}. Eve knows "
+                         f"{stats['eve_known_fraction']:.0%} of the sifted key; {stats['key_bits']} secret bits "
+                         "remain after privacy amplification.",
+                   "es": f"{n} qubits enviados, {stats['sifted']} conservados tras el tamizado; QBER "
+                         f"{stats['qber']:.4f} frente al esperado f/4 + p - f·p/2 = {expected:.4f}. Decisión: "
+                         f"{verdict_es}. Eve conoce el {stats['eve_known_fraction']:.0%} de la clave tamizada; "
+                         f"quedan {stats['key_bits']} bits secretos tras la amplificación de privacidad."},
+            trace=trace,
+            extra={"qber_vs_f": curve},
+        )
+
+
+@register_solver
+class QiskitTranspile(Solver):
+    name = "compile-qiskit"
+    label = {"en": "Transpiler, level 3 · Qiskit", "es": "Transpilador, nivel 3 · Qiskit"}
+    framework = "qiskit"
+    paradigm = QUANTUM_SIM
+
+    def applicable(self, problem: Problem) -> bool:
+        return problem.id == "compilation"
+
+    def run(self, problem, instance: Instance, seed: int, shots: int) -> SolverResult:
+        from qiskit import transpile
+        from qiskit.quantum_info import Operator
+
+        from qversus.core.trace import Trace
+        from qversus.problems.compilation import BASIS, compiled_value, source_circuit, unitary
+        from qversus.problems.compilation import equivalent as same_unitary
+
+        n = instance.params["n"]
+        src = source_circuit(instance.params)
+        qc = QuantumCircuit(n)
+        for op in src:
+            getattr(qc, op["gate"])(*op["params"], *op["targets"])
+        t0 = time.perf_counter()
+        out = transpile(qc, basis_gates=list(BASIS), optimization_level=3, seed_transpiler=seed)
+        wall = (time.perf_counter() - t0) * 1e3
+        wires = out.layout.final_index_layout() if out.layout is not None else list(range(n))
+        # Operator.from_circuit applies the transpiler's output relabelling, so this is the logical unitary.
+        ok = same_unitary(np.asarray(Operator.from_circuit(out).data), unitary(src, n))
+        ops = circuit_ops(out)
+        value = compiled_value(src, ops, n, ok, wires)
+        trace = Trace(
+            case_id=problem.id, title=problem.title, concept=problem.concept, qubits=n,
+            steps=evolve(out), measurements=measure_counts(out, shots, seed), circuit_ops=ops,
+            provenance={"engine": "qiskit", "engine_version": QISKIT_VERSION, "seed": seed,
+                        "lane": "tbd", "ran_on": "simulator"},
+            references=problem.references,
+            extra={"source_ops": src, "source": value["source"], "rebased": value["rebased"],
+                   "compiled": {k: value[k] for k in ("two_qubit", "depth", "gates")}, "output_wires": value["output_wires"]},
+        )
+        relabel_en = (f" The output wires are relabelled (logical qubit i is read on wire {value['output_wires']}[i]), "
+                      "which is how the trailing swaps disappear." if value["relabels_wires"] else "")
+        relabel_es = (f" Los cables de salida se reetiquetan (el qubit lógico i se lee en el cable "
+                      f"{value['output_wires']}[i]), así desaparecen los intercambios finales."
+                      if value["relabels_wires"] else "")
+        return SolverResult(
+            solver=self.name, label=self.label, framework=self.framework, paradigm=self.paradigm,
+            value=value,
+            cost={"wall_ms": round(wall, 3), "qubits": n},
+            notes={"en": f"Qiskit's preset level-3 pass manager: {value['two_qubit']} CX (against "
+                         f"{value['rebased']['two_qubit']} gate by gate), depth {value['depth']}, {value['gates']} gates; "
+                         f"same unitary: {'yes' if ok else 'NO'}.{relabel_en}",
+                   "es": f"El gestor de pases de nivel 3 de Qiskit: {value['two_qubit']} CX (frente a "
+                         f"{value['rebased']['two_qubit']} compuerta a compuerta), profundidad {value['depth']}, "
+                         f"{value['gates']} compuertas; mismo unitario: {'sí' if ok else 'NO'}.{relabel_es}"},
+            trace=trace,
         )
