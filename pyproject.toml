@@ -41,6 +41,8 @@ learn = ["scikit-learn>=1.5"]
 qulacs = ["qulacs>=0.6", "qiskit>=2.4,<3"]
 pytket = ["pytket>=2.18"]
 openfermion = ["openfermion>=1.6", "pennylane>=0.45"]
+# Mitiq is GPL-3.0 and pins numpy<2.3: its own extra only, never in `all` or `dev` (qversus stays MIT).
+mitiq = ["mitiq>=1.0", "ply>=3.11", "qiskit>=2.4,<3", "qiskit-aer>=0.17"]
 hardware = ["qiskit>=2.4,<3", "qiskit-ibm-runtime>=0.30"]
 all = [
   "qiskit>=2.4,<3", "qiskit-aer>=0.17", "pennylane>=0.45", "networkx>=3.2", "cirq-core>=1.6",

@@ -16,6 +16,7 @@ _ADAPTER_MODULES = [
     ("qversus.solvers.qulacs_solvers", "Qulacs"),
     ("qversus.solvers.pytket_solvers", "pytket"),
     ("qversus.solvers.openfermion_solvers", "OpenFermion"),
+    ("qversus.solvers.mitiq_solvers", "Mitiq"),
     ("qversus.solvers.hardware_solvers", "Real hardware (IBM, opt-in)"),
 ]
 

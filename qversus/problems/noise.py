@@ -6,8 +6,9 @@ zero. This case runs a circuit with a known ideal value through a realistic Aer 
 noise (gate folding), fit, extrapolate back to zero noise. We show ideal vs noisy vs mitigated. The honest
 framing: mitigation recovers *some* signal but has fundamentally **exponential** sampling overhead and is a
 NISQ *bridge*, not error correction; and at any classically-simulable scale a statevector simulator returns
-the exact answer for free. (Mitiq is the standard ZNE library, but it is GPL-3.0, qversus implements the core
-technique directly to keep the repo permissive; Mitiq is documented as the production tool.)
+the exact answer for free. (qversus implements the core technique directly, so the default install stays MIT;
+Mitiq, the standard ZNE library, runs on the same device as an optional adapter: it is GPL-3.0, so its extra is
+never part of `all`.)
 """
 
 from __future__ import annotations

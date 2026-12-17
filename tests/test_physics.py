@@ -522,3 +522,55 @@ def test_openfermion_mapping_costs_are_the_textbook_ones():
             assert len(labels) == len(set(labels)) == v["mappings"][name]["terms"]
         weights.append(v["excited_weight"])
     assert weights == sorted(weights) and weights[0] < 0.01 and 0.4 < weights[-1] < 0.5   # static correlation grows
+
+
+NOISE_INSTANCES = ["noise-p0.01-d1", "noise-p0.02-d1", "noise-p0.05-d1", "noise-p0.01-d3", "noise-p0.03-d3",
+                   "noise-p0.05-d3"]
+
+
+@pytest.mark.parametrize("instance_id", NOISE_INSTANCES)
+def test_mitiq_linear_zne_equals_the_builtin_on_every_instance(instance_id):
+    pytest.importorskip("mitiq")
+    import numpy as np
+
+    from qversus.registry import get_problem
+    from qversus.solvers.mitiq_solvers import mitiq_zne
+    from qversus.solvers.qiskit_solvers import NoiseExecutor, QiskitNoise
+
+    problem = get_problem("noise")
+    inst = problem.instance(instance_id)
+    p, depth = inst.params["p"], inst.params["depth"]
+    qc, device = QiskitNoise._bell(depth), NoiseExecutor(p, 42)
+    own = [device(QiskitNoise._fold(qc, k)) for k in (0, 1, 2)]
+    builtin = float(np.polyfit([1, 3, 5], own, 1)[1])
+    fits = mitiq_zne(p, depth, 42)
+    assert abs(fits["linear"]["estimate"] - builtin) < 1e-6                   # the issue's acceptance
+    assert np.abs(np.array(fits["linear"]["expectations"]) - own).max() < 1e-12   # same device, same circuits
+    n_cx = 1 + 2 * depth
+    assert [ops["cx"] for ops in fits["linear"]["folded_ops"]] == [n_cx, 3 * n_cx, 5 * n_cx]   # global folding
+    from qversus.registry import all_solvers
+
+    mitiq_value = all_solvers()["noise-mitiq"]().run(problem, inst, seed=42, shots=1).value
+    builtin_value = QiskitNoise().run(problem, inst, seed=42, shots=1).value
+    assert mitiq_value["mitigated"] == builtin_value["mitigated"]
+
+
+def test_mitiq_factories_against_the_exponential_decay_of_depolarizing_noise():
+    pytest.importorskip("mitiq")
+    from qversus.registry import get_problem
+    from qversus.solvers.mitiq_solvers import mitiq_zne
+
+    problem = get_problem("noise")
+    for instance_id in NOISE_INSTANCES:
+        p, depth = (problem.instance(instance_id).params[k] for k in ("p", "depth"))
+        fits = mitiq_zne(p, depth, 42)
+        n_cx = 1 + 2 * depth
+        # Depolarizing CX noise multiplies ⟨Z₀Z₁⟩ by (1 - p) per CX; the noise on H does not reach ZZ.
+        for lam, e in zip((1, 3, 5), fits["linear"]["expectations"]):
+            assert abs(e - (1 - p) ** (n_cx * lam)) < 1e-10
+        lin, rich, exp_ = (fits[k]["estimate"] for k in ("linear", "richardson", "exponential"))
+        assert abs(exp_ - 1.0) < 1e-9                    # the exponential model is this noise, so it is exact
+        assert abs(1 - rich) < abs(1 - lin)              # a quadratic through 3 points beats a straight line
+        assert abs(fits["linear"]["variance_factor"] - 35 / 24) < 1e-9     # Σ of the least-squares weights²
+        assert abs(fits["richardson"]["variance_factor"] - 167 / 32) < 1e-9   # Σ of the Lagrange weights²
+    assert fits["exponential"]["variance_factor"] > fits["richardson"]["variance_factor"]   # weak signal, p=0.05 d3

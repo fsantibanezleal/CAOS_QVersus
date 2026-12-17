@@ -25,6 +25,10 @@ jobs:
         run: ruff check qversus tests
       - name: Tests
         run: pytest
+      - name: Mitiq adapter (GPL-3.0 and numpy<2.3, so kept out of dev; installed on top, its tests only)
+        run: |
+          pip install -e ".[mitiq]"
+          pytest -k mitiq
 
   core-deps:
     # The package claims a NumPy-only core, and a claim in a README is not a guarantee. This job installs
