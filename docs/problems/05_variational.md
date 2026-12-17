@@ -47,11 +47,19 @@ Instances: R = 0.5, 0.74 (near equilibrium), 1.0, 1.5, 2.0, 2.5 Å.
 | Solver | `value` fields (and `extra`) |
 |---|---|
 | `vqe-pennylane` | `energy`, `optimal_theta`, `qubits`; `extra.landscape` (energy against θ) |
+| `vqe-openfermion` | `energy`, `optimal_theta`, `excited_weight`, `qubits`, `mappings` (per mapping: `terms`, `max_weight`, `mean_weight`, `one_norm`, `identity`, `measurement_settings`, `shots_bound`, `ground_energy`, `vqe_energy`, `hf_bits`), `spectra_agree`, `spectrum_gap`; `extra.landscape`, `extra.pauli_terms`, `extra.measurement_groups` |
 | `vqe-classical` | `energy`, `method` (exact diagonalisation, FCI in this basis), `dim` |
 
-Checked: at 0.74 Å VQE lies within chemical accuracy (1.6 mHa) of the exact energy, which is below −1.13 Ha.
+`vqe-openfermion` rebuilds the same Hamiltonian as a fermionic operator from the Hartree-Fock integrals, maps it
+with Jordan-Wigner and Bravyi-Kitaev, reports what each mapped Hamiltonian costs to measure, and runs the same
+ansatz on both ([page 09](../solvers/09_openfermion.md)).
+
+Checked: at 0.74 Å VQE lies within chemical accuracy (1.6 mHa) of the exact energy, which is below −1.13 Ha. On
+every bond length both mapped operators have the classical FCI ground energy (and spectrum) to 1e-8, and the
+OpenFermion VQE reaches it to 1e-8.
 References: Peruzzo et al., Nat. Commun. 5, 4213 (2014), doi:10.1038/ncomms5213; McArdle et al., Rev. Mod.
-Phys. 92, 015003 (2020), doi:10.1103/RevModPhys.92.015003.
+Phys. 92, 015003 (2020), doi:10.1103/RevModPhys.92.015003; Seeley, Richard and Love, J. Chem. Phys. 137, 224109
+(2012), doi:10.1063/1.4768229.
 
 ## `qml`: a quantum-kernel classifier
 

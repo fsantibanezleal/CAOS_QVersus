@@ -473,3 +473,52 @@ def test_compilation_simulator_and_rebase_rules_are_exact():
         assert abs(unitary(op, 3) - Operator(qc).data).max() < 1e-12, gate          # the simulator is Qiskit's
         assert equivalent(unitary(rebase(op), 3), unitary(op, 3)), gate             # each rule is the gate
         assert gate_matrix(gate, params).shape == (2**k, 2**k)
+
+
+VQE_INSTANCES = ["vqe-h2-0_5", "vqe-h2-0_74", "vqe-h2-1_0", "vqe-h2-1_5", "vqe-h2-2_0", "vqe-h2-2_5"]
+
+
+@pytest.mark.parametrize("instance_id", VQE_INSTANCES)
+def test_openfermion_mappings_reproduce_fci_on_every_bond_length(instance_id):
+    pytest.importorskip("openfermion")
+    import numpy as np
+    import pennylane as qml
+
+    from qversus.registry import get_problem
+    from qversus.solvers.openfermion_solvers import MAPPINGS, h2_fermion_operator, run_mapping
+    from qversus.solvers.pennylane_solvers import build_h2
+
+    r_bohr = get_problem("vqe").instance(instance_id).params["R_bohr"]
+    h, nq = build_h2(r_bohr)
+    fci = np.linalg.eigvalsh(qml.matrix(h, wire_order=range(nq)))
+    fermion_h = h2_fermion_operator(r_bohr)
+    for name in MAPPINGS:
+        r = run_mapping(fermion_h, name, seed=42)
+        assert abs(r["ground_energy"] - fci[0]) < 1e-8, name          # the issue's acceptance, per mapping
+        assert abs(r["vqe_energy"] - fci[0]) < 1e-8, name             # one double excitation is exact for H₂
+        assert np.abs(r["spectrum"] - fci).max() < 1e-8, name          # the whole spectrum, not only the bottom
+        assert -np.pi / 2 < r["theta"] <= np.pi / 2
+
+
+def test_openfermion_mapping_costs_are_the_textbook_ones():
+    pytest.importorskip("openfermion")
+    from qversus.registry import get_problem, solvers_for
+
+    problem = get_problem("vqe")
+    solver = next(s for s in solvers_for(problem) if s.name == "vqe-openfermion")
+    weights = []
+    for instance_id in VQE_INSTANCES:
+        res = solver.run(problem, problem.instance(instance_id), seed=42, shots=1)
+        v, groups = res.value, res.extra["measurement_groups"]
+        jw, bk = v["mappings"]["jordan-wigner"], v["mappings"]["bravyi-kitaev"]
+        assert v["spectra_agree"] and v["energy"] == round(jw["vqe_energy"], 6)
+        assert jw["hf_bits"] == [1, 1, 0, 0] and bk["hf_bits"] == [1, 0, 0, 0]   # BK stores parities
+        assert jw["terms"] == bk["terms"] == 14 and jw["max_weight"] == bk["max_weight"] == 4
+        assert jw["one_norm"] == bk["one_norm"]                       # both are Pauli relabellings of one operator
+        assert bk["mean_weight"] > jw["mean_weight"]                  # BK's O(log n) only pays off past 4 qubits
+        assert (jw["measurement_settings"], bk["measurement_settings"]) == (5, 3)
+        for name, gs in groups.items():                               # the settings partition the measured terms
+            labels = [t for g in gs for t in g]
+            assert len(labels) == len(set(labels)) == v["mappings"][name]["terms"]
+        weights.append(v["excited_weight"])
+    assert weights == sorted(weights) and weights[0] < 0.01 and 0.4 < weights[-1] < 0.5   # static correlation grows

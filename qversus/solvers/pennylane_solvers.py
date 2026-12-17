@@ -32,6 +32,17 @@ def build_h2(r_bohr: float):
     return qml.qchem.molecular_hamiltonian(["H", "H"], coords)
 
 
+def h2_integrals(r_bohr: float) -> tuple[float, np.ndarray, np.ndarray]:
+    """H₂'s nuclear repulsion and its one- and two-electron integrals over the two STO-3G molecular orbitals, from
+    the same Hartree-Fock as `build_h2`. The two-electron tensor is in OpenFermion's order, so
+    `spinorb_from_spatial` takes it as is (checked: the mapped operators reproduce `build_h2`'s spectrum)."""
+    from pennylane import numpy as pnp
+
+    coords = pnp.array([[0.0, 0.0, 0.0], [0.0, 0.0, r_bohr]])
+    core, one, two = qml.qchem.electron_integrals(qml.qchem.Molecule(["H", "H"], coords))(coords)
+    return float(np.asarray(core).ravel()[0]), np.asarray(one, dtype=float), np.asarray(two, dtype=float)
+
+
 @register_solver
 class PennyLaneVQE(Solver):
     name = "vqe-pennylane"
