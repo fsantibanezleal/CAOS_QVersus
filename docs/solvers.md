@@ -13,6 +13,7 @@ target state), PennyLane (the H2 Hamiltonian) or scikit-learn (the RBF-SVM).
 | `qulacs_solvers` | Qulacs 0.6 (with Qiskit to build the circuit) | `statevector-qulacs` | quantum-sim |
 | `pytket_solvers` | pytket 2.18 | `compile-pytket` | quantum-sim |
 | `openfermion_solvers` | OpenFermion 1.8 (with PennyLane for the integrals) | `vqe-openfermion` | quantum-sim |
+| `mitiq_solvers` | Mitiq 1.1 (GPL-3.0, own extra, not in `all`; with Qiskit + Aer for the device) | `noise-mitiq` | quantum-sim |
 | `classical_solvers` | NumPy (+ the lazy imports above) | one or two per problem | classical |
 | `hardware_solvers` | qiskit-ibm-runtime | `ibm-hardware` (opt-in) | quantum-hardware |
 
@@ -27,3 +28,4 @@ target state), PennyLane (the H2 Hamiltonian) or scikit-learn (the RBF-SVM).
 7. [Qulacs](solvers/07_qulacs.md)
 8. [pytket](solvers/08_pytket.md)
 9. [OpenFermion](solvers/09_openfermion.md)
+10. [Mitiq](solvers/10_mitiq.md)

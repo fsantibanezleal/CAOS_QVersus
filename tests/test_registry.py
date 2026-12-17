@@ -63,6 +63,7 @@ def test_every_problem_is_attacked_by_a_quantum_method_and_a_classical_baseline(
         ("qulacs", "Qulacs", ["statevector-qulacs"]),
         ("pytket", "pytket", ["compile-pytket"]),
         ("openfermion", "OpenFermion", ["vqe-openfermion"]),
+        ("mitiq", "Mitiq", ["noise-mitiq"]),
         ("qiskit", "Qiskit + Aer", ["grover-qiskit", "qaoa-qiskit"]),
     ],
 )

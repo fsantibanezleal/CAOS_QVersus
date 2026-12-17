@@ -577,6 +577,32 @@ class QiskitCHSH(Solver):
         )
 
 
+class NoiseExecutor:
+    """The noise case's device, shared by every ZNE implementation so they read the same numbers: an Aer
+    density-matrix simulator with 2-qubit depolarizing noise p on CX and p/10 on single-qubit gates. Calling it
+    on a circuit (no measurements) returns the exact noisy ⟨Z₀Z₁⟩."""
+
+    def __init__(self, p: float, seed: int):
+        from qiskit_aer import AerSimulator
+        from qiskit_aer.noise import NoiseModel, depolarizing_error
+
+        nm = NoiseModel()
+        nm.add_all_qubit_quantum_error(depolarizing_error(p, 2), ["cx"])
+        nm.add_all_qubit_quantum_error(depolarizing_error(p / 10, 1), ["h", "x", "z", "rx", "ry", "rz"])
+        self.sim = AerSimulator(method="density_matrix", noise_model=nm)
+        self.seed = seed
+
+    def density_matrix(self, circ):
+        c = circ.copy()
+        c.save_density_matrix()
+        return self.sim.run(c, seed_simulator=self.seed).result().data()["density_matrix"]
+
+    def __call__(self, circ) -> float:
+        from qiskit.quantum_info import Pauli
+
+        return float(self.density_matrix(circ).expectation_value(Pauli("ZZ")).real)
+
+
 @register_solver
 class QiskitNoise(Solver):
     name = "noise-qiskit"
@@ -608,25 +634,12 @@ class QiskitNoise(Solver):
 
     def run(self, problem, instance: Instance, seed: int, shots: int) -> SolverResult:
         from qiskit.quantum_info import Pauli
-        from qiskit_aer import AerSimulator
-        from qiskit_aer.noise import NoiseModel, depolarizing_error
 
         p, depth = instance.params["p"], instance.params["depth"]
         t0 = time.perf_counter()
         qc = self._bell(depth)
-        ZZ = Pauli("ZZ")
-        ideal = float(Statevector(qc).expectation_value(ZZ).real)
-
-        nm = NoiseModel()
-        nm.add_all_qubit_quantum_error(depolarizing_error(p, 2), ["cx"])
-        nm.add_all_qubit_quantum_error(depolarizing_error(p / 10, 1), ["h", "x", "z", "rx", "ry", "rz"])
-        sim = AerSimulator(method="density_matrix", noise_model=nm)
-
-        def noisy_exp(circ) -> float:
-            c = circ.copy()
-            c.save_density_matrix()
-            rho = sim.run(c, seed_simulator=seed).result().data()["density_matrix"]
-            return float(rho.expectation_value(ZZ).real)
+        ideal = float(Statevector(qc).expectation_value(Pauli("ZZ")).real)
+        noisy_exp = NoiseExecutor(p, seed)
 
         lambdas = [1, 3, 5]
         exps = [noisy_exp(self._fold(qc, k)) for k in (0, 1, 2)]   # λ = 2k+1
@@ -634,10 +647,7 @@ class QiskitNoise(Solver):
         slope, intercept = np.polyfit(lambdas, exps, 1)            # linear ZNE extrapolation to λ=0
         mitigated = float(intercept)
         # ideal vs noisy probabilities for the histogram (diagonal of ρ at λ=1)
-        c0 = qc.copy()
-        c0.save_density_matrix()
-        rho0 = sim.run(c0, seed_simulator=seed).result().data()["density_matrix"]
-        noisy_probs = np.real(np.diag(rho0.data))
+        noisy_probs = np.real(np.diag(noisy_exp.density_matrix(qc).data))
         ideal_probs = np.asarray(Statevector(qc).probabilities())
         wall = (time.perf_counter() - t0) * 1e3
         return SolverResult(
